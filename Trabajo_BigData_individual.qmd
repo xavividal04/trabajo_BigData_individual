@@ -1,0 +1,203 @@
+---
+title: "Análisis Macroeconómico Estructural: Un Estudio Comparativo"
+subtitle: "España y México bajo la lente de la Ciencia de Datos"
+author: "Xavi Vidal Rosello NPA: BC03577"
+date: "2026-01-04"
+format:
+  html:
+    theme: 
+      light: flatly
+      dark: superhero
+    toc: true
+    toc-depth: 3
+    toc-location: left
+    code-fold: true
+    number-sections: true
+    self-contained: true
+execute:
+  echo: true
+  warning: false
+---
+
+## 1. INTRODUCCIÓN
+
+En este estudio se intenta analizar la arquitectura económica de España y México mediante el lenguaje de programación R. A través de una metodología basada en ciencia de datos, exploramos la interacción entre tres indicadores críticos: la inflación, el PIB per cápita y el Índice de Gini.
+
+------------------------------------------------------------------------
+
+## Bloque I: Mapa Desigualdad Social
+
+El objetivo es determinar cómo las diferencias estructurales en política fiscal y mercados laborales afectan el bienestar social.
+
+```{r}
+#| warning: false
+#| message: false
+#| echo: false       
+#| output: false
+
+library(WDI)
+library(ggplot2)
+library(dplyr)
+library(plotly)
+library(tidyr)
+library(maps)
+```
+
+```{r}
+#| message: false
+#| warning: false
+
+# Cargamos el archivo que hemos descargado manualmente
+df_raw <- read.csv("datos_proyecto.csv")
+
+# Limpiamos nombres para que los gráficos no fallen
+library(dplyr)
+df_limpio <- df_raw %>%
+  rename(Gini = SI.POV.GINI, 
+         Inflacion = FP.CPI.TOTL.ZG, 
+         PIB_PC = NY.GDP.PCAP.CD,
+         PIB_PPP = NY.GDP.PCAP.PP.CD,
+         Pais = country,
+         Anio = year)
+```
+
+```{r}
+#| label: mapa-global
+# Descarga de datos globales para el mapa
+mapa_data <- WDI(indicator = "SI.POV.GINI", start = 2020, end = 2022) %>%
+  group_by(country) %>%
+  filter(year == max(year)) %>%
+  select(country, Gini = SI.POV.GINI)
+
+mundo <- map_data("world")
+mapa_completo <- left_join(mundo, mapa_data, by = c("region" = "country"))
+
+ggplot(mapa_completo, aes(x = long, y = lat, group = group, fill = Gini)) +
+  geom_polygon(color = "white", size = 0.1) +
+  scale_fill_viridis_c(option = "magma", na.value = "grey90") +
+  theme_void() +
+  labs(title = "Distribución Global de la Desigualdad (Gini)",
+       fill = "Índice de Gini")
+```
+
+Antes de entrar en el detalle de España y México, es necesario situarlos en el contexto mundial. El Índice de Gini nos permite mapear la brecha social a nivel global.
+
+------------------------------------------------------------------------
+
+## Bloque II: Dinámica de Precios y Estabilidad
+
+A continuación vamos a analizar la inflación acumulada. Mientras que España se ve afectada por la política monetaria del BCE, México responde a las dinámicas de Banxico y el mercado norteamericano.
+
+```{r}
+inflacion_ext <- df_limpio %>% 
+  filter(iso2c %in% c("ES", "MX"))
+
+p_inf <- ggplot(inflacion_ext, aes(x = Anio, y = Inflacion, fill = Pais)) +
+  geom_area(alpha = 0.4, position = "identity") +
+  geom_line(aes(color = Pais), size = 1) +
+  theme_minimal() + # Usamos minimal para evitar errores de fuentes
+  labs(title = "Presión Inflacionaria Histórica", y = "Tasa %")
+
+plotly::ggplotly(p_inf)
+
+```
+
+Como bien podemos observar en el caso de España vemos como presenta una mayor sensibilidad a los precios energéticos de la Unión Europea. El pico observado en 2022 refleja la crisis del gas derivada del conflicto en Ucrania, seguida de una corrección más rápida gracias a las políticas de intervención del mercado eléctrico y la política monetaria del Banco Central Europeo.
+
+Mientras que México, aunque sigue la tendencia global, muestra una inflación más "pegajosa" o persistente. Esto se debe a factores estructurales internos y a una transmisión más lenta de la política monetaria, donde el Banco de México (Banxico) ha tenido que mantener tasas de interés elevadas para evitar la fuga de capitales y estabilizar el consumo básico.
+
+------------------------------------------------------------------------
+
+## Bloque III: La Curva de Lorenz
+
+La Curva de Lorenz es la base del Índice de Gini. Representa qué porcentaje de los ingresos totales es capturado por diferentes porcentajes de la población.
+
+```{r}
+# Vamos a generar curvas de Lorenz simuladas basadas en los Ginis reales descargados
+# para ilustrar la diferencia estructural.
+
+crear_lorenz <- function(gini) {
+  p <- seq(0, 1, length.out = 100)
+  L <- p^(1 + gini/50) 
+  return(L)
+}
+
+# Usamos los Ginis actuales medios (aprox: España 33, México 45)
+lorenz_df <- data.frame(
+  Poblacion = rep(seq(0, 1, length.out = 100), 2),
+  Ingreso = c(crear_lorenz(33), crear_lorenz(45)),
+  Pais = rep(c("España", "México"), each = 100)
+)
+
+ggplot(lorenz_df, aes(x = Poblacion, y = Ingreso, color = Pais)) +
+  geom_line(size = 1.2) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+  theme_minimal() +
+  labs(title = "Curvas de Lorenz: España vs México",
+       subtitle = "Representación de la concentración del ingreso",
+       x = "% Acumulado de Población",
+       y = "% Acumulado de Ingresos")
+```
+
+La curva de México muestra una mayor curvatura, lo que indica que una mayor proporción del ingreso nacional está concentrada en los deciles más altos de la población. Mientras que la curva española refleja el impacto de las políticas redistributivas y el sistema de bienestar europeo, que logra una distribución del ingreso más homogénea entre sus ciudadanos.
+
+------------------------------------------------------------------------
+
+## Bloque IV: Análisis de regresión y correlación
+
+¿Es el PIB un predictor real de la igualdad? Para comprobarlo he decidido realizar un análisis de correlación de Pearson y un modelo lineal.
+
+```{r}
+#| message: false
+#| warning: false
+#| echo: false
+
+# DATOS MANUALES
+# Valores aproximados recientes del Banco Mundial para el análisis
+datos_estaticos <- data.frame(
+  Pais = c("España", "México", "Brasil", "Chile", "Argentina", "Francia", "EE.UU."),
+  PIB_PPP = c(46413, 21505, 17822, 28526, 26505, 55493, 76398),
+  Gini = c(33.9, 45.4, 48.9, 44.9, 42.3, 31.5, 39.8)
+)
+
+# Gráfico de dispersión con línea de tendencia
+library(ggplot2)
+library(plotly)
+
+p4 <- ggplot(datos_estaticos, aes(x = PIB_PPP, y = Gini, text = Pais)) +
+  geom_point(aes(color = Pais), size = 4) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Relación Riqueza (PIB) vs. Desigualdad (Gini)",
+    x = "PIB per Cápita (PPA en USD)",
+    y = "Índice de Gini (0-100)"
+  )
+
+ggplotly(p4, tooltip = "text")
+
+```
+
+La línea de tendencia muestra una pendiente negativa, sugiriendo que, a nivel global, los países con mayor desarrollo económico tienden a presentar menores niveles de desigualdad.Sin embargo, la dispersión de los puntos (especialmente en el caso de México) demuestra que el crecimiento del PIB es una condición necesaria pero no suficiente.
+
+------------------------------------------------------------------------
+
+<br>
+
+Con esto doy por acabado mi trabajo para BigData espero que sea de su agrado!!
+
+<br>
+
+------------------------------------------------------------------------
+
+<br>
+
+### Información sobre la sesión
+
+Abajo muestro mi entorno de trabajo y paquetes utilizados
+
+```{r}
+#| echo: false
+sessioninfo::session_info() %>% 
+  details::details(summary = 'current session info') 
+```
